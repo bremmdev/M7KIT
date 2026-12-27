@@ -1,3 +1,12 @@
+## 0.67.1 - 2026-12-27
+
+- Fix the position of `Tooltip` and `Popover` on small screens, at 400% zoom and with a large browser font size:
+  - When no alignment fits, the content shifts just enough to stay inside the viewport, and the arrow keeps pointing at the trigger. Before, it was centered on the trigger and could be cut off at the edge
+  - Content is never wider than the viewport, also with a custom width, and long words wrap
+  - When the content fits neither above nor below the trigger, it goes where most of it is visible and the rest can be scrolled into view
+  - The position is updated while the content is open when the viewport, the content or the trigger changes size
+  - The arrow is centered on the trigger at every font size
+
 ## 0.67.0 - 2026-10-28
 
 - `cancelAnnouncement(id)` drops a waiting announcement with that `id`, for when nothing needs to be said anymore, for example a delayed "Uploading" after the upload was stopped. Messages from other sources stay queued, and a message that is already written stays

@@ -4,14 +4,9 @@ import React from "react";
 import { TooltipProps, TooltipContentProps, TooltipTriggerProps } from "./Tooltip.types";
 import { OverlayPlacement } from "../shared/Overlay/types";
 import { useTooltip, TooltipProvider } from "./TooltipContext";
+import { useOverlayPosition } from "../shared/Overlay/useOverlayPosition";
 import { cn } from "../utils/cn";
-import {
-  getPlacementClasses,
-  getBridgeClasses,
-  getArrowClasses,
-  getArrowPositionStyle,
-  determinePlacement
-} from "./Tooltip.utils";
+import { getPlacementClasses, getBridgeClasses, getArrowClasses, getArrowPositionStyle } from "./Tooltip.utils";
 
 export const Tooltip = ({
   children,
@@ -38,8 +33,7 @@ export const Tooltip = ({
   );
 };
 
-const TooltipArrow = ({ placement }: { placement: OverlayPlacement }) => {
-  const { triggerWidth } = useTooltip();
+const TooltipArrow = ({ placement, arrowLeft }: { placement: OverlayPlacement; arrowLeft?: number }) => {
   const isTop = placement.startsWith("top");
 
   return (
@@ -50,7 +44,7 @@ const TooltipArrow = ({ placement }: { placement: OverlayPlacement }) => {
         isTop ? "border-b border-r border-neutral" : "border-t border-l border-neutral",
         getArrowClasses(placement)
       )}
-      style={getArrowPositionStyle(placement, triggerWidth)}
+      style={getArrowPositionStyle(placement, arrowLeft)}
       aria-hidden
     />
   );
@@ -63,7 +57,6 @@ export const TooltipTrigger = ({ children, className, ...rest }: TooltipTriggerP
     hoverDelay,
     openTimerRef,
     closeTimerRef,
-    setTriggerWidth,
     overlayId,
     overlayTriggerRef,
     overlayContentRef,
@@ -98,13 +91,6 @@ export const TooltipTrigger = ({ children, className, ...rest }: TooltipTriggerP
       document.removeEventListener("keydown", handleGlobalKeyDown);
     };
   }, []);
-
-  // Measure trigger width on mount, so we can position the arrow correctly
-  React.useEffect(() => {
-    if (overlayTriggerRef.current) {
-      setTriggerWidth(overlayTriggerRef.current.offsetWidth);
-    }
-  }, [setTriggerWidth, overlayTriggerRef]);
 
   // Cleanup timers on unmount
   React.useEffect(() => {
@@ -257,10 +243,19 @@ export const TooltipTrigger = ({ children, className, ...rest }: TooltipTriggerP
   );
 };
 
-export const TooltipContent = ({ children, className, placement = "bottom center", ...rest }: TooltipContentProps) => {
+export const TooltipContent = ({
+  children,
+  className,
+  placement = "bottom center",
+  style,
+  ...rest
+}: TooltipContentProps) => {
   const { fade, open, setOpen, closeTimerRef, overlayId, overlayContentRef, overlayTriggerRef } = useTooltip();
-  const [calculatedPlacement, setCalculatedPlacement] = React.useState<OverlayPlacement>(placement);
-  const [neverFits, setNeverFits] = React.useState(false);
+  const {
+    placement: calculatedPlacement,
+    arrowLeft,
+    contentStyle
+  } = useOverlayPosition({ open, placement, triggerRef: overlayTriggerRef, contentRef: overlayContentRef, style });
 
   function handleMouseEnter() {
     // Cancel any pending close when entering content
@@ -305,40 +300,14 @@ export const TooltipContent = ({ children, className, placement = "bottom center
     };
   }, [open, setOpen]);
 
-  React.useLayoutEffect(() => {
-    if (!open) {
-      //reset placement and neverFits when tooltip is hidden, so we can calculate fresh on next show
-      setCalculatedPlacement(placement);
-      setNeverFits(false);
-      return;
-    }
-
-    const tooltipContentRect = overlayContentRef.current?.getBoundingClientRect();
-    const tooltipTriggerRect = overlayTriggerRef.current?.getBoundingClientRect();
-    const { innerHeight, innerWidth } = window;
-    if (!tooltipContentRect || !tooltipTriggerRect) return;
-    const { newPlacement, neverFits } = determinePlacement(
-      tooltipContentRect,
-      tooltipTriggerRect,
-      placement,
-      innerHeight,
-      innerWidth
-    );
-    setNeverFits(neverFits);
-    setCalculatedPlacement(newPlacement);
-  }, [open, placement, overlayContentRef, overlayTriggerRef]);
-
   if (!open) return null;
   return (
     // biome-ignore lint/a11y/noNoninteractiveElementInteractions: keeps the tooltip open while the pointer is over it, so it is hoverable (WCAG 1.4.13)
     <div
       className={cn(
-        "absolute w-64 bg-surface-subtle border border-neutral rounded-md p-2 my-2",
+        "absolute w-64 bg-surface-subtle border border-neutral rounded-md p-2 my-2 break-words",
         {
           "animate-fade-in": fade
-        },
-        {
-          "max-w-[calc(100vw-2rem)]": neverFits
         },
         getPlacementClasses(calculatedPlacement),
         getBridgeClasses(calculatedPlacement),
@@ -347,12 +316,13 @@ export const TooltipContent = ({ children, className, placement = "bottom center
       role="tooltip"
       id={overlayId}
       ref={overlayContentRef}
+      style={contentStyle}
       {...rest}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       onMouseDown={handleMouseDown}
     >
-      <TooltipArrow placement={calculatedPlacement} />
+      <TooltipArrow placement={calculatedPlacement} arrowLeft={arrowLeft} />
       {children}
     </div>
   );

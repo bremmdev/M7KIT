@@ -1,8 +1,7 @@
 import React from "react";
 import { OverlayPlacement } from "../shared/Overlay/types";
 
-export const ARROW_SIZE = 12; // w-3 = 12px
-export const TOOLTIP_PADDING = 8; // for determining is placement is possible, do not place tooltip within this padding
+export const OVERLAY_PADDING = 8; // px to keep free between the content and the edges of the viewport
 
 export function getPlacementClasses(placement: OverlayPlacement) {
   return {
@@ -25,141 +24,103 @@ export function getBridgeClasses(placement: OverlayPlacement) {
 }
 
 export function getArrowClasses(placement: OverlayPlacement) {
-  // Arrow is a 12px rotated square (w-3 h-3)
-  // Vertical position: half overlaps the tooltip edge (-mt-1.5 or -mb-1.5 = 6px)
-  // Horizontal position is handled by getArrowPositionStyle for left/right placements
-  return {
-    "top left": "bottom-0 -mb-1.5",
-    "top center": "bottom-0 left-1/2 -translate-x-1/2 -mb-1.5",
-    "top right": "bottom-0 -mb-1.5",
-    "bottom left": "top-0 -mt-1.5",
-    "bottom center": "top-0 left-1/2 -translate-x-1/2 -mt-1.5",
-    "bottom right": "top-0 -mt-1.5"
-  }[placement];
+  // Arrow is a rotated square (w-3 h-3), half of it overlaps the edge of the content
+  // Horizontal position is handled by getArrowPositionStyle
+  return placement.startsWith("top") ? "bottom-0 -translate-x-1/2 -mb-1.5" : "top-0 -translate-x-1/2 -mt-1.5";
 }
 
-export function getArrowPositionStyle(placement: OverlayPlacement, triggerWidth: number): React.CSSProperties {
-  // Center placements use CSS classes for positioning
-  if (placement.includes("center")) {
-    return {};
+// arrowLeft is the center of the trigger, measured once the content is open
+export function getArrowPositionStyle(placement: OverlayPlacement, arrowLeft?: number): React.CSSProperties {
+  if (arrowLeft === undefined) {
+    // Not measured yet, for example in server-rendered HTML
+    if (placement.includes("center")) return { left: "50%" };
+    return { left: placement.includes("left") ? "calc(100% - 1.5rem)" : "1.5rem" };
   }
 
-  // Calculate position: center of trigger minus half arrow size
-  const offset = triggerWidth / 2 - ARROW_SIZE / 2;
-
-  // "left" placements: tooltip is right-aligned, arrow positioned from right
-  // "right" placements: tooltip is left-aligned, arrow positioned from left
-  if (placement.includes("left")) {
-    return { right: offset };
-  } else {
-    return { left: offset };
-  }
-}
-
-function getVerticalDirection(placement: OverlayPlacement) {
-  return placement.includes("bottom") ? "bottom" : "top";
+  // Keep the arrow off the rounded corners
+  return { left: `clamp(0.75rem, ${arrowLeft}px, calc(100% - 0.75rem))` };
 }
 
 type HorizontalPosition = "left" | "center" | "right";
 
-// Calculate the horizontal bounds of the tooltip for a given horizontal position
-function getHorizontalBounds(
-  tooltipWidth: number,
-  buttonRect: DOMRect,
-  position: HorizontalPosition
-): { left: number; right: number } {
+type HorizontalEdges = Pick<DOMRect, "left" | "right">;
+
+// Left edge of the content for a given horizontal position
+function getContentLeft(contentWidth: number, anchor: HorizontalEdges, position: HorizontalPosition) {
   switch (position) {
     case "left":
-      // Tooltip right-aligned with trigger right edge
-      return { left: buttonRect.right - tooltipWidth, right: buttonRect.right };
-    case "center": {
-      // Tooltip centered on trigger
-      const centerLeft = buttonRect.left + (buttonRect.width - tooltipWidth) / 2;
-      return { left: centerLeft, right: centerLeft + tooltipWidth };
-    }
+      // Right-aligned with the trigger's right edge
+      return anchor.right - contentWidth;
+    case "center":
+      return (anchor.left + anchor.right - contentWidth) / 2;
     case "right":
-      // Tooltip left-aligned with trigger left edge
-      return { left: buttonRect.left, right: buttonRect.left + tooltipWidth };
+      // Left-aligned with the trigger's left edge
+      return anchor.left;
   }
 }
 
-// Check if a horizontal position fits within screen bounds (with padding)
-function horizontalFits(
-  tooltipWidth: number,
-  buttonRect: DOMRect,
-  position: HorizontalPosition,
-  windowWidth: number
-): boolean {
-  const bounds = getHorizontalBounds(tooltipWidth, buttonRect, position);
-  return bounds.left >= TOOLTIP_PADDING && bounds.right <= windowWidth - TOOLTIP_PADDING;
-}
+// Positions to try, starting with the requested one
+const horizontalOrder: Record<HorizontalPosition, HorizontalPosition[]> = {
+  left: ["left", "center", "right"],
+  center: ["center", "left", "right"],
+  right: ["right", "center", "left"]
+};
 
-// NOTE: the rect object denotes where the preferred placement would be
+type DeterminePlacementOptions = {
+  /** Size of the content, already limited to the width of the viewport */
+  content: { width: number; height: number };
+  /** What the content is positioned against */
+  anchor: HorizontalEdges & Pick<DOMRect, "top" | "bottom">;
+  /** Space between the anchor and the content, above and below the anchor */
+  gap: { top: number; bottom: number };
+  placement: OverlayPlacement;
+  viewport: { width: number; height: number };
+  /** How far the page is scrolled */
+  scrollTop: number;
+};
+
 /* STRATEGY:
-1. Check vertical placement, flip if necessary, only flip if the opposite side fits within the padding
-2. Check horizontal placement, move horizontally to the next possible placement (i.e if left does not fit, try center, then right, if right does not fit, try center, then left)
-3. If both sides do not fit, leave in center
+1. Vertical: use the requested side if the content fits there, otherwise the opposite side if it fits there.
+   If it fits on neither side, use the side with the most room. The user then scrolls to see the rest, so the top is only
+   used when the content doesn't start above the page, where scrolling can't reach it
+2. Horizontal: use the requested position if it fits, otherwise the next one that does (i.e. if left does not fit, try center, then right)
+3. If no horizontal position fits, center on the trigger and shift the content just enough to stay inside the viewport
 */
-export function determinePlacement(
-  rect: DOMRect,
-  buttonRect: DOMRect,
-  placement: OverlayPlacement,
-  windowHeight: number,
-  windowWidth: number
-) {
-  const isBottom = placement.includes("bottom");
-  const vertical = getVerticalDirection(placement);
-  // Whether the tooltip never fits within the window bounds
-  let neverFits: boolean = false;
+export function determinePlacement({
+  content,
+  anchor,
+  gap,
+  placement,
+  viewport,
+  scrollTop
+}: DeterminePlacementOptions): { placement: OverlayPlacement; left: number; shift?: number } {
+  const [requestedVertical, requestedHorizontal] = placement.split(" ") as ["top" | "bottom", HorizontalPosition];
 
-  const horizontalPosition: HorizontalPosition = placement.includes("left")
-    ? "left"
-    : placement.includes("right")
-      ? "right"
-      : "center";
+  const roomAbove = anchor.top - gap.top - OVERLAY_PADDING;
+  const roomBelow = viewport.height - anchor.bottom - gap.bottom - OVERLAY_PADDING;
+  const fits = { top: content.height <= roomAbove, bottom: content.height <= roomBelow };
+  const opposite = requestedVertical === "top" ? "bottom" : "top";
 
-  // Check vertical placement, flip if necessary, only flip if the opposite side fits within the padding
-  let finalVertical = vertical;
-  if (isBottom && rect.bottom > windowHeight - TOOLTIP_PADDING && buttonRect.top - rect.height > TOOLTIP_PADDING) {
-    finalVertical = "top";
-  } else if (
-    !isBottom &&
-    rect.top < TOOLTIP_PADDING &&
-    buttonRect.bottom + rect.height < windowHeight - TOOLTIP_PADDING
-  ) {
-    finalVertical = "bottom";
+  let vertical: "top" | "bottom";
+  if (fits[requestedVertical]) {
+    vertical = requestedVertical;
+  } else if (fits[opposite]) {
+    vertical = opposite;
+  } else {
+    const topIsReachable = anchor.top - gap.top - content.height + scrollTop >= 0;
+    vertical = topIsReachable && roomAbove > roomBelow ? "top" : "bottom";
   }
 
-  // Check horizontal placement, try next positions progressively
-  const tooltipWidth = rect.width;
-  let finalHorizontal: HorizontalPosition = horizontalPosition;
+  const maxLeft = viewport.width - OVERLAY_PADDING - content.width;
 
-  if (!horizontalFits(tooltipWidth, buttonRect, horizontalPosition, windowWidth)) {
-    // Define fallback order based on starting position
-    const fallbackOrder: Record<HorizontalPosition, HorizontalPosition[]> = {
-      left: ["center", "right"],
-      center: ["left", "right"],
-      right: ["center", "left"]
-    };
-
-    // Try each fallback position
-    let found = false;
-    for (const fallback of fallbackOrder[horizontalPosition]) {
-      if (horizontalFits(tooltipWidth, buttonRect, fallback, windowWidth)) {
-        finalHorizontal = fallback;
-        found = true;
-        break;
-      }
-    }
-    // If nothing fits, move to center
-    if (!found) {
-      finalHorizontal = "center";
-      neverFits = true;
+  for (const horizontal of horizontalOrder[requestedHorizontal]) {
+    const left = getContentLeft(content.width, anchor, horizontal);
+    if (left >= OVERLAY_PADDING && left <= maxLeft) {
+      return { placement: `${vertical} ${horizontal}`, left };
     }
   }
 
-  return {
-    newPlacement: `${finalVertical} ${finalHorizontal}` as OverlayPlacement,
-    neverFits
-  };
+  const centered = getContentLeft(content.width, anchor, "center");
+  const left = Math.max(OVERLAY_PADDING, Math.min(centered, maxLeft));
+  return { placement: `${vertical} center`, left, shift: left - centered };
 }

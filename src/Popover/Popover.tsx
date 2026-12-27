@@ -4,13 +4,13 @@ import React from "react";
 import { PopoverProps, PopoverContentProps, PopoverTriggerProps, PopoverTitleProps } from "./Popover.types";
 import { OverlayPlacement } from "../shared/Overlay/types";
 import { usePopover, PopoverProvider } from "./PopoverContext";
+import { useOverlayPosition } from "../shared/Overlay/useOverlayPosition";
 import { cn } from "../utils/cn";
 import {
   getPlacementClasses,
   getBridgeClasses,
   getArrowClasses,
-  getArrowPositionStyle,
-  determinePlacement
+  getArrowPositionStyle
 } from "../Tooltip/Tooltip.utils";
 import { useOnClickOutside } from "../_hooks/useOnClickOutside";
 import { useFocusTrap } from "../_hooks/useFocusTrap";
@@ -34,8 +34,7 @@ export const Popover = ({
   );
 };
 
-const PopoverArrow = ({ placement }: { placement: OverlayPlacement }) => {
-  const { triggerWidth } = usePopover();
+const PopoverArrow = ({ placement, arrowLeft }: { placement: OverlayPlacement; arrowLeft?: number }) => {
   const isTop = placement.startsWith("top");
 
   return (
@@ -50,7 +49,7 @@ const PopoverArrow = ({ placement }: { placement: OverlayPlacement }) => {
           : "border-t border-l border-neutral group-focus-visible:border-t-2 group-focus-visible:border-l-2 group-focus-visible:border-accent forced-colors:group-focus-visible:border-[Highlight] group-focus-visible:-translate-y-px",
         getArrowClasses(placement)
       )}
-      style={getArrowPositionStyle(placement, triggerWidth)}
+      style={getArrowPositionStyle(placement, arrowLeft)}
       aria-hidden
     />
   );
@@ -73,14 +72,7 @@ export const PopoverTitle = ({ as = "h3", children, className, ...rest }: Popove
 };
 
 export const PopoverTrigger = ({ children, className, ...rest }: PopoverTriggerProps) => {
-  const { open, setOpen, setTriggerWidth, overlayId, triggerId, overlayTriggerRef } = usePopover();
-
-  // Measure trigger width on mount, so we can position the arrow correctly
-  React.useEffect(() => {
-    if (overlayTriggerRef.current) {
-      setTriggerWidth(overlayTriggerRef.current.offsetWidth);
-    }
-  }, [setTriggerWidth, overlayTriggerRef]);
+  const { open, setOpen, overlayId, triggerId, overlayTriggerRef } = usePopover();
 
   function handleClick() {
     setOpen(!open);
@@ -117,7 +109,13 @@ export const PopoverTrigger = ({ children, className, ...rest }: PopoverTriggerP
   );
 };
 
-export const PopoverContent = ({ children, className, placement = "bottom center", ...rest }: PopoverContentProps) => {
+export const PopoverContent = ({
+  children,
+  className,
+  placement = "bottom center",
+  style,
+  ...rest
+}: PopoverContentProps) => {
   const {
     fade,
     open,
@@ -130,8 +128,11 @@ export const PopoverContent = ({ children, className, placement = "bottom center
     headingId,
     hasTitleRendered
   } = usePopover();
-  const [calculatedPlacement, setCalculatedPlacement] = React.useState<OverlayPlacement>(placement);
-  const [neverFits, setNeverFits] = React.useState(false);
+  const {
+    placement: calculatedPlacement,
+    arrowLeft,
+    contentStyle
+  } = useOverlayPosition({ open, placement, triggerRef: overlayTriggerRef, contentRef: overlayContentRef, style });
 
   useFocusTrap(overlayContentRef, {
     condition: open,
@@ -190,39 +191,13 @@ export const PopoverContent = ({ children, className, placement = "bottom center
     }
   }, [open, trapFocus, overlayContentRef]);
 
-  React.useLayoutEffect(() => {
-    if (!open) {
-      //reset placement and neverFits when popover is hidden, so we can calculate fresh on next show
-      setCalculatedPlacement(placement);
-      setNeverFits(false);
-      return;
-    }
-
-    const popoverContentRect = overlayContentRef.current?.getBoundingClientRect();
-    const popoverTriggerRect = overlayTriggerRef.current?.getBoundingClientRect();
-    const { innerHeight, innerWidth } = window;
-    if (!popoverContentRect || !popoverTriggerRect) return;
-    const { newPlacement, neverFits } = determinePlacement(
-      popoverContentRect,
-      popoverTriggerRect,
-      placement,
-      innerHeight,
-      innerWidth
-    );
-    setNeverFits(neverFits);
-    setCalculatedPlacement(newPlacement);
-  }, [open, placement, overlayContentRef, overlayTriggerRef]);
-
   if (!open) return null;
   return (
     <div
       className={cn(
-        "group absolute w-64 bg-surface-subtle border border-neutral rounded-md p-2 my-2 focus-ring-inner",
+        "group absolute w-64 bg-surface-subtle border border-neutral rounded-md p-2 my-2 break-words focus-ring-inner",
         {
           "animate-fade-in": fade
-        },
-        {
-          "max-w-[calc(100vw-2rem)]": neverFits
         },
         getPlacementClasses(calculatedPlacement),
         getBridgeClasses(calculatedPlacement),
@@ -233,10 +208,11 @@ export const PopoverContent = ({ children, className, placement = "bottom center
       aria-modal={trapFocus ? true : undefined}
       id={overlayId}
       ref={overlayContentRef}
+      style={contentStyle}
       tabIndex={-1}
       {...rest}
     >
-      <PopoverArrow placement={calculatedPlacement} />
+      <PopoverArrow placement={calculatedPlacement} arrowLeft={arrowLeft} />
       {children}
     </div>
   );

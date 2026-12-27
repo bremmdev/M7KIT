@@ -5,8 +5,8 @@ export type TooltipTriggerProps = React.ComponentProps<"button">;
 
 export type TooltipContentProps = React.ComponentProps<"div"> & {
   /**
-   * Placement of the tooltip. Only applicable when the tooltip fits within the viewport,
-   * otherwise it will be placed on the opposite side.
+   * Preferred placement of the tooltip. When the tooltip doesn't fit there, it moves to the opposite side, to another
+   * alignment, or as far as needed to stay inside the viewport.
    * @default "bottom center"
    */
   placement?: OverlayPlacement;

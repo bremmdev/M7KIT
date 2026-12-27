@@ -7,8 +7,8 @@ export type PopoverTriggerProps = React.ComponentProps<"button">;
 
 export type PopoverContentProps = React.ComponentProps<"div"> & {
   /**
-   * Placement of the popover. Only applicable when the popover fits within the viewport,
-   * otherwise it will be placed on the opposite side.
+   * Preferred placement of the popover. When the popover doesn't fit there, it moves to the opposite side, to another
+   * alignment, or as far as needed to stay inside the viewport.
    * @default "bottom center"
    */
   placement?: OverlayPlacement;

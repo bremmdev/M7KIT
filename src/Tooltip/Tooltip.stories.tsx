@@ -36,12 +36,13 @@ import { action } from "storybook/actions";
  *
  * ## Placement
  * The tooltip placement can be customized using the `placement` prop. The tooltip will be placed based on the following strategy:
- * - Check vertical placement, flip if necessary, only flip if the opposite side fits within the padding
- * - Check horizontal placement, move horizontally to the next possible placement (i.e if left does not fit, try center, then right, if right does not fit, try center, then left)
- * - If both sides do not fit, leave in center
+ * - Vertical: if the content doesn't fit on the requested side, it flips to the opposite side. If it fits on neither side, it goes where most of it is visible, and the rest can be scrolled into view
+ * - Horizontal: if the content doesn't fit in the requested position, the next one that fits is used (i.e. if left does not fit, center, then right)
+ * - If no horizontal position fits, for example on a small screen, at 400% zoom or with a large browser font size, the content shifts just enough to stay inside the viewport and the arrow keeps pointing at the trigger. Content that is wider than the viewport becomes narrower
+ * - The placement is updated while the content is open when the viewport, the content or the trigger changes size
  *
  * ## Styling
- * The container (Tooltip), trigger (TooltipTrigger), and content (TooltipContent) can be styled using the `className` prop. This is especially useful for the content as it has a fixed width. Adjust the width as desired using the className prop.
+ * The container (Tooltip), trigger (TooltipTrigger), and content (TooltipContent) can be styled using the `className` prop. This is especially useful for the content as it has a fixed width, which never gets wider than the viewport. Adjust the width as desired using the className prop.
  *
  * ## Usage
  * ```

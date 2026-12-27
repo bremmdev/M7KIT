@@ -7,8 +7,6 @@ export type OverlayContextType = {
   setOpen: (open: boolean) => void;
   fade: boolean;
   closeTimerRef: React.RefObject<ReturnType<typeof setTimeout> | null>;
-  triggerWidth: number;
-  setTriggerWidth: (width: number) => void;
   overlayId: string;
   headingId: string;
   triggerId: string;
@@ -35,7 +33,6 @@ type OverlayProviderProps = {
 
 export const OverlayProvider = ({ children, open: controlledOpen, onOpenChange, fade }: OverlayProviderProps) => {
   const [internalOpen, setInternalOpen] = React.useState(false);
-  const [triggerWidth, setTriggerWidth] = React.useState(0);
   const closeTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const overlayTriggerRef = React.useRef<HTMLButtonElement | null>(null);
   const overlayContentRef = React.useRef<HTMLDivElement | null>(null);
@@ -61,8 +58,6 @@ export const OverlayProvider = ({ children, open: controlledOpen, onOpenChange, 
     setOpen,
     fade: fade ?? true,
     closeTimerRef,
-    triggerWidth,
-    setTriggerWidth,
     overlayId,
     triggerId,
     headingId,
