@@ -216,6 +216,12 @@ Polite by default. Assertive only for errors and time-critical messages ("Connec
 2. otherwise the topmost open modal, also for a message from the page behind it,
 3. otherwise the end of `<body>`.
 
+Finding the topmost one (`src/Announcer/Announcer.utils.ts`):
+
+- **A `<dialog>` opened with `showModal()`** goes before any `aria-modal` element outside it. Of several, the one opened last is on top, and it can come earlier in the document. The browser doesn't say which one that is, but everything outside it is inert, so it can't have focus or be hit by a pointer. The dialog around the focused element is the top one, or else the dialog in the middle of the window. Only when neither finds one is the last in the document used.
+- **An `aria-modal="true"` element** counts while it is visible. One that stays on the page when closed has to be hidden with `display: none`, `visibility: hidden`, `hidden`, `inert` or `aria-hidden="true"`. With only `opacity: 0`, or during an exit animation, it still counts as open.
+- **Web components:** dialogs in open shadow roots are found, and `from` is followed through slots and shadow roots. In a closed shadow root, only an element inside it given as `from` works.
+
 In a dialog the pair is the first child, so it doesn't change which element is the consumer's `:last-child` (Tailwind's `space-*` and `divide-*`).
 
 ### How we compare to other libraries
@@ -233,6 +239,7 @@ Checked in their published source code in October 2026.
 ### Testing announcements
 
 - **Unit tests** (`src/Announcer/Announcer.spec.tsx`, with Jest fake timers) cover the regions, the timing, `id`, `cancelAnnouncement()`, `clearAnnouncer()` and dialogs. A cancelled message is tested by what was ever written to the region (a `MutationObserver`), past the end of its `delay`, not by what is in it at the end. jsdom has no accessibility tree, no `showModal()` and no `:modal`, so a `<dialog open data-modal>` stands in for a modal dialog.
+- **Real browsers:** `npm run test:announcer` opens the stories with dialogs, clicks through them and checks where each message arrives, in Chromium, Firefox and WebKit. In Chromium it also asks the accessibility tree whether that region is exposed. Run it after changing `Announcer.utils.ts`, `Drawer` or `Popover`. Add `-- --url http://localhost:6006` to use a running Storybook.
 - **Storybook:** the **Utilities/Announcer** stories show every scenario with a live region inspector: where the regions are, whether screen readers can hear them, what they contain, and a timeline of messages and focus changes.
 - **Chromium:** the Chrome DevTools Protocol (`Accessibility.getPartialAXTree`) shows whether a region is exposed to screen readers or ignored, for example because it is inert behind a modal.
 - **Screen readers:** NVDA with Firefox and Chrome, JAWS with Chrome, Narrator with Edge, VoiceOver with Safari on macOS and iOS, and TalkBack with Chrome. Results differ between screen readers and between their versions.

@@ -6,7 +6,7 @@
     "type": "git",
     "url": "https://github.com/bremmdev/M7KIT"
   },
-  "version": "0.67.1",
+  "version": "0.67.2",
   "type": "module",
   "module": "dist/index.es.js",
   "types": "dist/index.d.ts",
@@ -43,6 +43,7 @@
     "build-storybook": "storybook build",
     "screenshots:high-contrast": "node scripts/high-contrast-screenshots.mjs",
     "test": "jest",
+    "test:announcer": "node scripts/check-announcer.mjs",
     "format": "biome format --write .",
     "check": "biome check ."
   },

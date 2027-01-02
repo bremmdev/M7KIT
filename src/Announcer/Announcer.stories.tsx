@@ -10,6 +10,7 @@ import { Drawer, DrawerContent, DrawerRoot, DrawerTrigger } from "../Drawer";
 import { useDrawer } from "../Drawer/Drawer.utils";
 import { SortableList } from "../SortableList";
 import { Switch } from "../Switch";
+import { cn } from "../utils/cn";
 import { AnnouncerInspector } from "../_stories/AnnouncerInspector";
 
 /**
@@ -59,7 +60,9 @@ import { AnnouncerInspector } from "../_stories/AnnouncerInspector";
  *   just added. `useAnnounce()`, `Drawer` and a `Popover` with `trapFocus` create their regions ahead of time.
  * - **Dialogs.** Everything outside a modal dialog is hidden from screen readers, live regions included. So a message
  *   goes to the regions inside the open modal: the one around `from`, or else the topmost one, even when it comes from
- *   the page behind it. Without an open modal it goes to the regions at the end of `<body>`.
+ *   the page behind it. Without an open modal it goes to the regions at the end of `<body>`. Topmost is the dialog
+ *   that was opened last, wherever it is in the document, also inside a web component's open shadow root. Closed modals
+ *   that stay on the page don't count, as long as they are hidden with more than `opacity: 0`.
  * - **Removed after 7 seconds**, so old messages aren't found later when browsing the page.
  *
  * ## When not to use it
@@ -249,6 +252,18 @@ export const FromInsideAnOpenDrawer: Story = {
   )
 };
 
+// Creates the regions of its dialog on mount, and announces from there
+const FromInside = ({ message, children }: { message: string; children: React.ReactNode }) => {
+  const ref = React.useRef<HTMLButtonElement>(null);
+  const announceFromButton = useAnnounce(ref);
+
+  return (
+    <Button ref={ref} onClick={() => announceFromButton(message)}>
+      {children}
+    </Button>
+  );
+};
+
 const OpenAndAnnounceLater = () => {
   const { open } = useDrawer();
   const ref = React.useRef<HTMLButtonElement>(null);
@@ -329,6 +344,232 @@ export const WhileTheDrawerCloses: Story = {
           </DrawerContent>
         </Drawer>
       </DrawerRoot>
+    </Scenario>
+  )
+};
+
+const Dialog = ({
+  label,
+  children,
+  ref
+}: {
+  label: string;
+  children: React.ReactNode;
+  ref: React.Ref<HTMLDialogElement>;
+}) => (
+  <dialog
+    ref={ref}
+    aria-label={label}
+    className="m-auto p-6 w-[36rem] rounded-md border border-neutral bg-surface text-foreground backdrop:bg-black/50"
+  >
+    <div className="flex flex-col gap-4 items-start">
+      <h2 className="text-2xl font-bold">{label}</h2>
+      {children}
+    </div>
+  </dialog>
+);
+
+const StackedDialogs = () => {
+  const editRef = React.useRef<HTMLDialogElement>(null);
+  const confirmRef = React.useRef<HTMLDialogElement>(null);
+
+  return (
+    <>
+      <Button onClick={() => editRef.current?.showModal()}>Edit the photo</Button>
+      {/* Opens on top of the dialog below, but comes before it in the document */}
+      <Dialog ref={confirmRef} label="Discard changes?">
+        <div className="flex flex-wrap gap-4">
+          <FromInside message="Changes discarded">Discard</FromInside>
+          <Button variant="secondary" onClick={() => confirmRef.current?.close()}>
+            Keep editing
+          </Button>
+        </div>
+        <AnnouncerInspector className="w-full" title="Inspector (Discard changes?)" />
+      </Dialog>
+      <Dialog ref={editRef} label="Edit photo">
+        <div className="flex flex-wrap gap-4">
+          <FromInside message="Photo rotated">Rotate</FromInside>
+          <Button variant="secondary" onClick={() => confirmRef.current?.showModal()}>
+            Discard changes…
+          </Button>
+          <Button variant="secondary" onClick={() => editRef.current?.close()}>
+            Close
+          </Button>
+        </div>
+        <AnnouncerInspector className="w-full" title="Inspector (Edit photo)" />
+      </Dialog>
+    </>
+  );
+};
+
+/**
+ * A confirmation opens on top of another dialog, and comes **before** it in the document. Only the dialog that was
+ * opened last can be heard, so its place in the document says nothing. The announcer looks at where focus is, or else
+ * at what is in the middle of the window: everything outside the top dialog is inert and can be neither.
+ *
+ * - Open **Edit the photo**, then **Discard changes…**, then click **Discard**: "Changes discarded" arrives in the
+ *   regions inside "Discard changes?", the dialog on top.
+ * - Click **Keep editing** and **Rotate**: "Photo rotated" arrives in the regions inside "Edit photo".
+ */
+export const InTheTopmostOfTwoDialogs: Story = {
+  render: () => (
+    <Scenario>
+      <StackedDialogs />
+    </Scenario>
+  )
+};
+
+const panelClasses = "p-4 rounded-md border border-neutral bg-surface";
+
+const DialogOverAriaModal = () => {
+  const dialogRef = React.useRef<HTMLDialogElement>(null);
+  const [panelOpen, setPanelOpen] = React.useState(false);
+
+  return (
+    <>
+      <Button onClick={() => setPanelOpen(true)}>Open the filters</Button>
+      <Dialog ref={dialogRef} label="Session expires soon">
+        <div className="flex flex-wrap gap-4">
+          <FromInside message="Session extended">Stay signed in</FromInside>
+          <Button variant="secondary" onClick={() => dialogRef.current?.close()}>
+            Close
+          </Button>
+        </div>
+        <AnnouncerInspector className="w-full" title="Inspector (Session expires soon)" />
+      </Dialog>
+      {panelOpen && (
+        <div role="dialog" aria-modal="true" aria-label="Filters" className={cn(panelClasses, "flex flex-wrap gap-4")}>
+          <FromInside message="Filters applied">Apply filters</FromInside>
+          <Button variant="secondary" onClick={() => dialogRef.current?.showModal()}>
+            Let the session expire
+          </Button>
+          <Button variant="secondary" onClick={() => setPanelOpen(false)}>
+            Close the filters
+          </Button>
+        </div>
+      )}
+    </>
+  );
+};
+
+/**
+ * A `<dialog>` opens over a panel with `aria-modal="true"`. The panel still says it is modal and comes last in the
+ * document, but it is inert now.
+ *
+ * - Click **Open the filters** and **Apply filters**: "Filters applied" arrives inside "Filters".
+ * - Click **Let the session expire** and **Stay signed in**: "Session extended" arrives inside the `<dialog>`.
+ */
+export const InADialogOverAnAriaModalPanel: Story = {
+  render: () => (
+    <Scenario>
+      <DialogOverAriaModal />
+    </Scenario>
+  )
+};
+
+// The ways a closed panel is hidden while it stays on the page
+const closedPanels = {
+  "visibility: hidden": { style: { visibility: "hidden" } },
+  "aria-hidden": { "aria-hidden": true, style: { opacity: 0 } },
+  inert: { inert: true, style: { opacity: 0 } }
+} satisfies Record<string, React.ComponentProps<"div">>;
+
+const ClosedPanel = () => {
+  const [hiddenWith, setHiddenWith] = React.useState<keyof typeof closedPanels>("visibility: hidden");
+
+  return (
+    <>
+      <fieldset className="flex flex-wrap gap-4">
+        <legend className="font-medium mb-1">The closed panel is hidden with</legend>
+        {(Object.keys(closedPanels) as Array<keyof typeof closedPanels>).map((value) => (
+          <label key={value} className="flex items-center gap-2">
+            <input
+              type="radio"
+              name="closed-panel"
+              checked={hiddenWith === value}
+              onChange={() => setHiddenWith(value)}
+            />
+            {value}
+          </label>
+        ))}
+      </fieldset>
+      <Button onClick={() => announce("Saved")}>Save</Button>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Closed panel"
+        className={panelClasses}
+        {...closedPanels[hiddenWith]}
+      >
+        This panel is closed
+      </div>
+    </>
+  );
+};
+
+/**
+ * Some modals stay on the page when they close, with `aria-modal="true"` still on them, for example to animate. A
+ * message in there is never heard, so it has to go to the page.
+ *
+ * Click **Save** for each way to hide the panel: "Saved" arrives on the page every time.
+ *
+ * With only `opacity: 0` a panel still counts as open, for the announcer and for screen readers. Hide it in one of
+ * these ways too.
+ */
+export const WithAClosedModalOnThePage: Story = {
+  render: () => (
+    <Scenario>
+      <ClosedPanel />
+    </Scenario>
+  )
+};
+
+const WebComponentDialog = () => {
+  const hostRef = React.useRef<HTMLDivElement>(null);
+  const getDialog = () => hostRef.current?.shadowRoot?.querySelector("dialog");
+
+  // A custom element would do this in its constructor. A plain element keeps the story small
+  React.useLayoutEffect(() => {
+    const host = hostRef.current;
+    if (host && !host.shadowRoot) {
+      host.attachShadow({
+        mode: "open"
+      }).innerHTML = `<style>dialog { box-sizing: border-box; width: min(36rem, 100%); padding: 1.5rem; background: var(--color-surface); color: var(--color-foreground); }</style>
+         <dialog aria-label="Web component"><slot></slot></dialog>`;
+    }
+  }, []);
+
+  return (
+    <>
+      <Button onClick={() => getDialog()?.showModal()}>Open the web component</Button>
+      <div ref={hostRef}>
+        <div className="flex flex-col gap-4 items-start text-foreground">
+          <div className="flex flex-wrap gap-4">
+            <FromInside message="Saved in the web component">Save</FromInside>
+            <Button variant="secondary" onClick={() => announce("Upload finished")}>
+              Announce without an element
+            </Button>
+            <Button variant="secondary" onClick={() => getDialog()?.close()}>
+              Close
+            </Button>
+          </div>
+          <AnnouncerInspector className="w-full" title="Inspector (inside the web component)" />
+        </div>
+      </div>
+    </>
+  );
+};
+
+/**
+ * The `<dialog>` is inside the shadow root of a web component, where `document.querySelector()` and `closest()` don't
+ * look. Both buttons announce inside that dialog: one passes its own element, the other passes nothing.
+ *
+ * This doesn't work for a closed shadow root when no element inside it is given.
+ */
+export const InAWebComponent: Story = {
+  render: () => (
+    <Scenario>
+      <WebComponentDialog />
     </Scenario>
   )
 };

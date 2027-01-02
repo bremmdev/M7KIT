@@ -1,4 +1,5 @@
 import React from "react";
+import { findAround, getTopmostModal } from "../Announcer/Announcer.utils";
 import { cn } from "../utils/cn";
 
 /**
@@ -28,29 +29,27 @@ type LogEntry = {
   text: string;
 };
 
-const matchesSafely = (element: Element, selector: string) => {
-  try {
-    return element.matches(selector);
-  } catch {
-    return false;
-  }
-};
+// The document and the open shadow roots in it: a dialog in a web component has its regions in a shadow root
+const getRoots = (root: Document | ShadowRoot = document): Array<Document | ShadowRoot> => [
+  root,
+  ...Array.from(root.querySelectorAll("*")).flatMap((element) =>
+    element.shadowRoot ? getRoots(element.shadowRoot) : []
+  )
+];
 
-const isOpenModal = (element: Element) =>
-  element instanceof HTMLDialogElement
-    ? element.open && matchesSafely(element, ":modal")
-    : element.getAttribute("aria-modal") === "true" && !element.closest("[hidden]");
-
-const getTopmostModal = () =>
-  Array.from(document.querySelectorAll("dialog[open], [aria-modal='true']")).filter(isOpenModal).at(-1) ?? null;
-
+// Which modal is on top comes from the announcer itself, so this can't show that it picked the wrong one.
+// scripts/check-announcer.mjs asks the browser's accessibility tree instead
 const getStatus = (wrapper: Element): Status => {
-  if (wrapper.closest("dialog:not([open]), [hidden]")) {
+  const container = wrapper.parentElement;
+  if (
+    findAround(wrapper, (element) => element.matches("dialog:not([open]), [hidden], [aria-hidden='true']")) ||
+    (container && !container.checkVisibility({ visibilityProperty: true }))
+  ) {
     return "closed";
   }
   const topmost = getTopmostModal();
   if (topmost) {
-    return topmost.contains(wrapper) ? "audible" : "behind-modal";
+    return findAround(wrapper, (element) => element === topmost) ? "audible" : "behind-modal";
   }
   return wrapper.closest("[inert]") ? "behind-modal" : "audible";
 };
@@ -72,12 +71,14 @@ const getMessages = (wrapper: Element, politeness: "polite" | "assertive") =>
   );
 
 const readPairs = (): PairSnapshot[] =>
-  Array.from(document.querySelectorAll(WRAPPER)).map((wrapper) => ({
-    location: describeLocation(wrapper.parentElement),
-    status: getStatus(wrapper),
-    polite: getMessages(wrapper, "polite"),
-    assertive: getMessages(wrapper, "assertive")
-  }));
+  getRoots()
+    .flatMap((root) => Array.from(root.querySelectorAll(WRAPPER)))
+    .map((wrapper) => ({
+      location: describeLocation(wrapper.parentElement),
+      status: getStatus(wrapper),
+      polite: getMessages(wrapper, "polite"),
+      assertive: getMessages(wrapper, "assertive")
+    }));
 
 const describeFocusTarget = (element: Element) =>
   element.getAttribute("aria-label") ||
@@ -102,6 +103,17 @@ const useAnnouncerMirror = (rootRef: React.RefObject<HTMLElement | null>, logFoc
 
     // Only changes to the regions, to the wrappers, or to what makes them audible count. Ignoring everything else keeps
     // the panel's own re-renders from triggering it again
+    const observe = () => {
+      for (const root of getRoots()) {
+        // Observing the same root again changes nothing
+        observer.observe(root, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ["open", "inert", "aria-modal", "aria-hidden", "hidden", "style"]
+        });
+      }
+    };
     const observer = new MutationObserver((mutations) => {
       let changed = false;
       const added: LogEntry[] = [];
@@ -140,6 +152,8 @@ const useAnnouncerMirror = (rootRef: React.RefObject<HTMLElement | null>, logFoc
         }
       }
 
+      // Web components that were added since
+      observe();
       if (changed) {
         setPairs(readPairs());
       }
@@ -148,12 +162,7 @@ const useAnnouncerMirror = (rootRef: React.RefObject<HTMLElement | null>, logFoc
       }
     });
 
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["open", "inert", "aria-modal", "hidden"]
-    });
+    observe();
 
     return () => observer.disconnect();
   }, []);

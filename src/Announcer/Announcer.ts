@@ -19,6 +19,7 @@
  */
 
 import { AnnounceOptions, Politeness } from "./Announcer.types";
+import { MODAL_SELECTOR, findAround, getContainer } from "./Announcer.utils";
 
 export const ANNOUNCER_ATTRIBUTE = "data-m7kit-announcer";
 
@@ -98,55 +99,6 @@ const getOrCreateWrapper = (container: Element) => {
   return wrapper;
 };
 
-const isRendered = (element: Element) =>
-  !element.closest("[hidden], dialog:not([open])") &&
-  (typeof element.checkVisibility === "function" ? element.checkVisibility() : true);
-
-// A dialog opened with showModal(), or a visible element with aria-modal="true"
-const isOpenModal = (element: Element) => {
-  if (element instanceof HTMLDialogElement) {
-    if (!element.open) {
-      return false;
-    }
-
-    // :modal tells showModal() from show(). Without support (jsdom), an open dialog counts as modal: a region inside
-    // an open dialog can always be heard, so that's the safe side
-    try {
-      return element.matches(":modal");
-    } catch {
-      return true;
-    }
-  }
-
-  return element.getAttribute("aria-modal") === "true" && isRendered(element);
-};
-
-// The last open modal in document order. Nested modals are usually rendered after the one they were opened from
-const getTopmostModal = () =>
-  Array.from(document.querySelectorAll("dialog[open], [aria-modal='true']")).filter(isOpenModal).at(-1) ?? null;
-
-// The open dialog around the element, modal or not
-const getOwnDialog = (element: Element) => {
-  const dialog = element.closest("dialog, [aria-modal='true']");
-  if (dialog instanceof HTMLDialogElement) {
-    return dialog.open ? dialog : null;
-  }
-  return dialog && isOpenModal(dialog) ? dialog : null;
-};
-
-// Where a message can be heard right now
-const getContainer = (from?: Element | null): Element => {
-  const topmost = getTopmostModal();
-  const own = from?.isConnected ? getOwnDialog(from) : null;
-
-  // The element's own dialog, unless another modal is open on top of it: that one makes the rest of the page inert
-  if (own && (!topmost || topmost === own || topmost.contains(own))) {
-    return own;
-  }
-
-  return topmost ?? document.body;
-};
-
 // The only place that puts messages on the page, so it can switch to `ariaNotify()` once screen readers support it well
 const write = (wrapper: Element, { message, politeness, id, timeout }: QueuedMessage) => {
   const region = Array.from(wrapper.children).find((child) => child.getAttribute("aria-live") === politeness);
@@ -224,7 +176,7 @@ export const ensureLiveRegion = (element?: Element | null) => {
   }
 
   // Any dialog, open or not: content is often mounted while its dialog is still closed
-  return getOrCreateWrapper(element?.closest("dialog, [aria-modal='true']") ?? document.body);
+  return getOrCreateWrapper(findAround(element, (el) => el.matches(`dialog, ${MODAL_SELECTOR}`)) ?? document.body);
 };
 
 /**

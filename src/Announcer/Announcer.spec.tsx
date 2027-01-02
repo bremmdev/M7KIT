@@ -590,6 +590,160 @@ describe("Announcer", () => {
     });
   });
 
+  // jsdom has no layout, so here only focus shows which modal is on top. `npm run test:announcer` checks the stories for
+  // these scenarios in real browsers
+  describe("Scenario: several modals on the page", () => {
+    it("should announce in the dialog with focus, also when it comes earlier in the document", () => {
+      render(
+        <>
+          <dialog open data-modal data-testid="opened-last">
+            <button type="button">Delete</button>
+          </dialog>
+          <dialog open data-modal data-testid="opened-first">
+            <button type="button">Save</button>
+          </dialog>
+        </>
+      );
+      const top = screen.getByTestId("opened-last");
+      screen.getByRole("button", { name: "Delete" }).focus();
+      prime(top);
+
+      announce("Deleted", { from: screen.getByRole("button", { name: "Delete" }) });
+      announce("Upload finished", { from: screen.getByRole("button", { name: "Save" }) });
+      advance(QUEUE_DELAY + MESSAGE_INTERVAL);
+
+      expect(messages("polite", top)).toEqual(["Deleted", "Upload finished"]);
+      expect(getWrappers(screen.getByTestId("opened-first"))).toHaveLength(0);
+    });
+
+    it("should announce in a modal dialog instead of an aria-modal element behind it", () => {
+      render(
+        <>
+          <dialog open data-modal data-testid="dialog">
+            Dialog
+          </dialog>
+          <div role="dialog" aria-modal="true" aria-label="Behind" data-testid="behind" />
+        </>
+      );
+      const dialog = screen.getByTestId("dialog");
+      prime(dialog);
+
+      announce("Saved");
+      advance(QUEUE_DELAY);
+
+      expect(messages("polite", dialog)).toEqual(["Saved"]);
+      expect(getWrappers(screen.getByTestId("behind"))).toHaveLength(0);
+    });
+
+    it("should announce in the aria-modal element with focus, also when it comes earlier in the document", () => {
+      render(
+        <>
+          <div role="dialog" aria-modal="true" aria-label="Top" data-testid="top">
+            <button type="button">Save</button>
+          </div>
+          <div role="dialog" aria-modal="true" aria-label="Other" />
+        </>
+      );
+      const top = screen.getByTestId("top");
+      screen.getByRole("button", { name: "Save" }).focus();
+      prime(top);
+
+      announce("Saved");
+      advance(QUEUE_DELAY);
+      expect(messages("polite", top)).toEqual(["Saved"]);
+    });
+
+    // Drawer puts inert on <body> while it is open. The dialog itself isn't inert, and neither is a popover inside it
+    it("should announce in a popover with trapFocus inside an open Drawer", () => {
+      render(
+        <dialog open data-modal>
+          <div role="dialog" aria-modal="true" aria-label="Popover" data-testid="popover">
+            <button type="button">Copy</button>
+          </div>
+        </dialog>
+      );
+      document.body.setAttribute("inert", "");
+      const popover = screen.getByTestId("popover");
+      prime(popover);
+
+      announce("Copied", { from: popover.querySelector("button") });
+      advance(QUEUE_DELAY);
+      document.body.removeAttribute("inert");
+
+      expect(messages("polite", popover)).toEqual(["Copied"]);
+    });
+  });
+
+  describe("Scenario: a closed modal that stays on the page", () => {
+    it.each([
+      ["inert", { inert: true }],
+      ["aria-hidden", { "aria-hidden": true }]
+    ])("should announce on the page when it is hidden with %s", (_, props) => {
+      render(
+        <div role="dialog" aria-modal="true" aria-label="Settings" data-testid="closed" {...props}>
+          Closed
+        </div>
+      );
+      prime();
+
+      announce("Saved");
+      advance(QUEUE_DELAY);
+      expect(messages("polite")).toEqual(["Saved"]);
+      expect(getWrappers(screen.getByTestId("closed"))).toHaveLength(0);
+    });
+
+    // jsdom has no checkVisibility(). Browsers only take visibility: hidden into account when asked to
+    it("should announce on the page when it is hidden with visibility: hidden", () => {
+      render(
+        <div role="dialog" aria-modal="true" aria-label="Settings" data-testid="closed">
+          Closed
+        </div>
+      );
+      const closed = screen.getByTestId("closed");
+      closed.checkVisibility = (options) => !options?.visibilityProperty;
+      prime();
+
+      announce("Saved");
+      advance(QUEUE_DELAY);
+      expect(messages("polite")).toEqual(["Saved"]);
+      expect(getWrappers(closed)).toHaveLength(0);
+    });
+  });
+
+  describe("Scenario: a dialog inside a web component", () => {
+    const renderWebComponent = () => {
+      render(
+        <div data-testid="host">
+          <button type="button">Save</button>
+        </div>
+      );
+      const shadowRoot = screen.getByTestId("host").attachShadow({ mode: "open" });
+      shadowRoot.innerHTML = "<dialog open data-modal><slot></slot><button>Close</button></dialog>";
+      return shadowRoot.firstElementChild as HTMLDialogElement;
+    };
+
+    it("should announce in the dialog around slotted content", () => {
+      const dialog = renderWebComponent();
+      const button = screen.getByTestId("host").querySelector("button");
+      prime(button);
+
+      announce("Saved", { from: button });
+      advance(QUEUE_DELAY);
+      expect(messages("polite", dialog)).toEqual(["Saved"]);
+      expect(getWrappers()).toHaveLength(0);
+    });
+
+    it("should find the dialog through focus when no element is given", () => {
+      const dialog = renderWebComponent();
+      dialog.querySelector("button")?.focus();
+      prime(dialog);
+
+      announce("Saved");
+      advance(QUEUE_DELAY);
+      expect(messages("polite", dialog)).toEqual(["Saved"]);
+    });
+  });
+
   describe("Scenario: a message from inside an open Drawer", () => {
     it("should announce inside the modal dialog, not on the inert page", () => {
       render(

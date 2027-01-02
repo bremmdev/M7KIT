@@ -1,3 +1,11 @@
+## 0.67.2 - 2027-01-02
+
+- Fix announcements that screen readers couldn't hear when there is more than one modal on the page:
+  - With a dialog on top of another one, the message goes to the one that was opened last. Before, it went to the last one in the document, which could be the blocked dialog behind it
+  - A `<dialog>` opened over an element with `aria-modal="true"` gets the message. Before, the element behind it could get it
+  - A closed modal that stays on the page with `aria-modal="true"`, hidden with `visibility: hidden`, `aria-hidden` or `inert`, no longer gets the messages
+  - Dialogs in the open shadow root of a web component are found
+
 ## 0.67.1 - 2026-12-27
 
 - Fix the position of `Tooltip` and `Popover` on small screens, at 400% zoom and with a large browser font size:
